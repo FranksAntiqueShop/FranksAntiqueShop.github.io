@@ -222,6 +222,16 @@ function generateBookmarkletScript(workerName, depositMMDD) {
                     'e.preventDefault();' +
                     'e.stopPropagation();' +
 
+                    '/* 1. 확정 클릭 즉시 손님 전화번호 클립보드 복사 */' +
+                    'try {' +
+                        'var phoneArea = document.createElement("textarea");' +
+                        'phoneArea.value = phone;' +
+                        'document.body.appendChild(phoneArea);' +
+                        'phoneArea.select();' +
+                        'document.execCommand("copy");' +
+                        'document.body.removeChild(phoneArea);' +
+                    '} catch(copyErr){}' +
+
                     '/* 클릭 시점에 해당 행의 링크에서 실시간으로 코드 추출 */' +
                     'var currentNameLink = $row.find("td").eq(7).find("a").attr("href") || "";' +
                     'var targetRevCode = "";' +
@@ -309,12 +319,22 @@ function generateBookmarkletScript(workerName, depositMMDD) {
                             'return res.text();' +
                         '})' +
                         '.then(function(responseText){' +
+                            '/* 1. 서버 응답에서 alert 메시지 추출 */' +
+                            'var alertMatch = responseText.match(/alert\\(([\'"])(.*?)\\1\\)/);' +
+                            'if (alertMatch && alertMatch[2]) {' +
+                                'var serverMsg = alertMatch[2].trim();' +
+                                'if (serverMsg.indexOf("수정되었습니다") === -1) {' +
+                                    'throw new Error("서버 거절: " + serverMsg);' +
+                                '}' +
+                            '}' +
+
+                            '/* 2. 응답 텍스트에 수정 에러/실패 문구가 포함된 경우 */' +
                             'var cleanRes = (responseText || "").replace(/\\s+/g, "");' +
-                            'if (cleanRes.indexOf("수정에러") !== -1 || cleanRes.indexOf("수정오류") !== -1) {' +
+                            'if (cleanRes.indexOf("수정에러") !== -1 || cleanRes.indexOf("수정오류") !== -1 || cleanRes.indexOf("실패") !== -1) {' +
                                 'throw new Error("서버에서 수정 실패 응답을 반환했습니다.");' +
                             '}' +
 
-                            '/* UI 완료 처리 */' +
+                            '/* 성공 시 UI 갱신 */' +
                             '$statusCell.html("<font color=\\"#009900\\">예약금</font>");' +
                             '$revPriceCell.text(rowPrice);' +
                             '$remainPriceCell.text("0");' +
@@ -324,7 +344,8 @@ function generateBookmarkletScript(workerName, depositMMDD) {
                             'nextJob();' +
                         '})' +
                         '.catch(function(err){' +
-                            'alert("확정 실패: " + err.message);' +
+                            '/* 오류 발생 시 원인 alert 출력 및 버튼 원복 */' +
+                            'alert("확정 실패 : " + err.message);' +
                             '$btnConfirm.prop("disabled", false).text("✔ 확정");' +
                             'nextJob();' +
                         '});' +
