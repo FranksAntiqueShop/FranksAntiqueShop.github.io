@@ -421,7 +421,7 @@ function generateBookmarkletScript(workerName, depositMMDD) {
                         'if ($btnConfirm.prop("disabled")) return;' +
                         '$btnConfirm.removeClass("btn-success").addClass("btn-danger")' +
                             '.attr("style", "font-weight:bold;padding:2px 6px;background-color:#d9534f !important;border-color:#c9302c !important;color:#ffffff !important;")' +
-                            '.text("취소 유지..");' +
+                            '.text("취소중..");' +
                     '}, 350);' +
 
                     'pressTimer = setTimeout(function(){' +
