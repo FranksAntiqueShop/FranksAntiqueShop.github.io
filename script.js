@@ -336,8 +336,18 @@ function generateBookmarkletScript(workerName, depositMMDD) {
                                 '}' +
                             '});' +
 
+                            'var targetPrice = rowPrice.replace(/[^0-9]/g, "") || "56000";' +
+                            'var priceInput = form.querySelector("input[name=\'price\']");' +
+                            'if (priceInput && priceInput.value) {' +
+                                'targetPrice = priceInput.value.replace(/[^0-9]/g, "") || targetPrice;' +
+                            '}' +
+                            'var dcInput = form.querySelector("input[name=\'dc_price\']");' +
+                            'var cleanDc = (dcInput && dcInput.value) ? (dcInput.value.replace(/[^0-9]/g, "") || "0") : "0";' +
+
                             'params.set("gubun", cancelGubunVal);' +
                             'params.set("pay_price", "0");' +
+                            'params.set("price", String(Number(targetPrice)));' +
+                            'params.set("dc_price", cleanDc);' +
                             'params.set("admin_memo", cancelMemo);' +
                             'params.set("act", "update");' +
                             'params.set("code", targetRevCode);' +
