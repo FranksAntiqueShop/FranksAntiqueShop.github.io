@@ -272,10 +272,9 @@ function generateBookmarkletScript(workerName, depositMMDD) {
 
                     'var worker = "' + safeWorker + '";' +
                     'var cancelMemo = "미입금취소 " + worker;' +
-                    'var cancelMsg = buildCancelMsg();' +
 
-                    '/* 사용자 제스처가 살아있는 시점에 취소 문자 우선 복사 */' +
-                    'copyToClipboard(cancelMsg);' +
+                    '/* 1단계: 취소 실행 시 손님 전화번호 먼저 복사 */' +
+                    'copyToClipboard(phone);' +
 
                     '$btnConfirm.removeClass("btn-success").addClass("btn-danger")' +
                         '.attr("style", "font-weight:bold;padding:2px 6px;background-color:#c9302c !important;border-color:#ac2925 !important;color:#ffffff !important;")' +
@@ -393,8 +392,6 @@ function generateBookmarkletScript(workerName, depositMMDD) {
                                 '.attr("style", "font-weight:bold;padding:2px 6px;background-color:#e05a54 !important;border-color:#c9302c !important;color:#ffffff !important;")' +
                                 '.text("✉ 취소문자");' +
 
-                            'copyToClipboard(cancelMsg);' +
-                            'alert("["+name+"님 ("+theme+")] 미입금 취소 완료, 취소 문자가 복사되었습니다.\\n번호: "+phone);' +
                             'nextJob();' +
                         '})' +
                         '.catch(function(err){' +
