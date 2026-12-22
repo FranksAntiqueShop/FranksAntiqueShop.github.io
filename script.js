@@ -166,7 +166,7 @@ function generateBookmarkletScript(workerName, depositMMDD) {
 
             'if ($table.find("th.auto-quick-col").length === 0) {' +
                 '$table.find("tr:first").append(' +
-                    '"<th class=\\"auto-quick-col\\" style=\\"background:#2b2e38;color:#e5a93c;text-align:center;width:135px;\\">스피드 관리</th>"' +
+                    '"<th class=\\"auto-quick-col\\" style=\\"background:#2b2e38;color:#e5a93c;text-align:center;width:145px;\\">스피드 관리</th>"' +
                 ');' +
             '}' +
 
@@ -198,6 +198,17 @@ function generateBookmarkletScript(workerName, depositMMDD) {
                 '}' +
             '};' +
 
+            'var copyToClipboard = function(txt){' +
+                'try {' +
+                    'var ta = document.createElement("textarea");' +
+                    'ta.value = txt;' +
+                    'document.body.appendChild(ta);' +
+                    'ta.select();' +
+                    'document.execCommand("copy");' +
+                    'document.body.removeChild(ta);' +
+                '} catch(copyErr){}' +
+            '};' +
+
             '$table.find("tr").each(function(idx){' +
                 'if (idx === 0) return;' +
                 'var $row = $(this);' +
@@ -215,33 +226,230 @@ function generateBookmarkletScript(workerName, depositMMDD) {
                 'var $remainPriceCell = $row.find("td").eq(15);' +
                 'var $memoCell = $row.find("td").eq(17);' +
 
+                'var isCancelMode = false;' +
+
+                'var getRevCode = function(){' +
+                    'var currentNameLink = $row.find("td").eq(7).find("a").attr("href") || "";' +
+                    'var match = currentNameLink.match(/fun_rev_update\\([\'"]([^\'"]+)[\'"]\\)/);' +
+                    'if (match) return match[1];' +
+                    'var codeParts = currentNameLink.split("\'");' +
+                    'return codeParts.length >= 2 ? codeParts[1] : "";' +
+                '};' +
+
+                'var buildCancelMsg = function(){' +
+                    'var p = dateStr.split("-");' +
+                    'var yy = p[0] ? p[0].slice(-2) : "26";' +
+                    'var mm = p[1] ? ("0" + p[1]).slice(-2) : "00";' +
+                    'var dd = p[2] ? ("0" + p[2]).slice(-2) : "00";' +
+                    'return "■미입금예약취소안내■\\r\\n" +' +
+                        '"프랭크의 골동품가게 \\r\\n" +' +
+                        'yy + "/" + mm + "/" + dd + "  " + time + "\\r\\n" +' +
+                        '"테마명 : " + theme + "\\r\\n" +' +
+                        '"예약시 고지된, 예치금 미입금으로\\r\\n" +' +
+                        '"예약이 자동 취소 되었습니다.\\r\\n" +' +
+                        '"불편하시더라도 재예약 부탁드립니다.";' +
+                '};' +
+
                 'var $wrap = $(\'<div class="quick-tool-wrap" style="display:flex;justify-content:center;gap:4px;"></div>\');' +
-                'var $btnConfirm = $(\'<button type="button" class="btn btn-minier btn-success" style="font-weight:bold;padding:2px 6px;">✔ 확정</button>\');' +
+                'var $btnConfirm = $(\'<button type="button" class="btn btn-minier btn-success" style="font-weight:bold;padding:2px 6px;" title="클릭: 확정 / 2초 길게 누르기: 미입금 취소">✔ 확정</button>\');' +
+                'var $btnMsg = $(\'<button type="button" class="btn btn-minier btn-warning" style="font-weight:bold;padding:2px 6px;">✉ 문자</button>\');' +
+
+                'var resetConfirmBtn = function(){' +
+                    '$btnConfirm.removeClass("btn-danger").addClass("btn-success")' +
+                        '.attr("style", "font-weight:bold;padding:2px 6px;")' +
+                        '.prop("disabled", false).text("✔ 확정");' +
+                '};' +
+
+                '/* ================= 2초 꾹 누르기: 미입금 취소 실행 ================= */' +
+                'var executeCancel = function(){' +
+                    'var targetRevCode = getRevCode();' +
+                    'if (!targetRevCode) {' +
+                        'alert("예약 코드를 찾을 수 없습니다.");' +
+                        'resetConfirmBtn();' +
+                        'return;' +
+                    '}' +
+                    'if ($btnConfirm.prop("disabled")) return;' +
+
+                    'var worker = "' + safeWorker + '";' +
+                    'var cancelMemo = "미입금취소 " + worker;' +
+                    'var cancelMsg = buildCancelMsg();' +
+
+                    '/* 사용자 제스처가 살아있는 시점에 취소 문자 우선 복사 */' +
+                    'copyToClipboard(cancelMsg);' +
+
+                    '$btnConfirm.removeClass("btn-success").addClass("btn-danger")' +
+                        '.attr("style", "font-weight:bold;padding:2px 6px;background-color:#c9302c !important;border-color:#ac2925 !important;color:#ffffff !important;")' +
+                        '.prop("disabled", true).text("취소 중..");' +
+
+                    'window.__frankConfirmQueue.push(function(nextJob){' +
+                        '$btnConfirm.text("취소중..");' +
+
+                        'fetch("rev.update.php?code=" + encodeURIComponent(targetRevCode) + "&_ts=" + Date.now() + "_" + Math.random(), {' +
+                            'credentials: "include",' +
+                            'cache: "no-store"' +
+                        '})' +
+                        '.then(function(res){' +
+                            'if (!res.ok) throw new Error("팝업 정보 로드 실패");' +
+                            'return res.text();' +
+                        '})' +
+                        '.then(function(htmlText){' +
+                            'var parser = new DOMParser();' +
+                            'var doc = parser.parseFromString(htmlText, "text/html");' +
+                            'var form = doc.register || doc.forms["register"] || doc.querySelector("form[action*=\'rev.act.php\']");' +
+
+                            'if (!form) throw new Error("수정 폼을 파싱할 수 없습니다.");' +
+
+                            '/* 진행사항 라디오 중 "취소"의 실제 value 자동 탐색 */' +
+                            'var gubunRadios = form.querySelectorAll("input[name=\'gubun\']");' +
+                            'var cancelGubunVal = "";' +
+                            'for (var ri = 0; ri < gubunRadios.length; ri++) {' +
+                                'var r = gubunRadios[ri];' +
+                                'var labelText = "";' +
+                                'if (r.id) {' +
+                                    'var lbl = doc.querySelector("label[for=\'" + r.id + "\']");' +
+                                    'if (lbl) labelText += lbl.textContent;' +
+                                '}' +
+                                'if (r.parentElement && r.parentElement.tagName === "LABEL") {' +
+                                    'labelText += r.parentElement.textContent;' +
+                                '}' +
+                                'var ns = r.nextSibling;' +
+                                'while (ns && ns.nodeType === 3 && !$.trim(ns.textContent || "")) { ns = ns.nextSibling; }' +
+                                'if (ns && ns.tagName !== "INPUT") { labelText += (ns.textContent || ""); }' +
+                                'if (labelText.indexOf("취소") !== -1) {' +
+                                    'cancelGubunVal = r.value;' +
+                                    'break;' +
+                                '}' +
+                            '}' +
+                            'if (!cancelGubunVal && gubunRadios.length >= 4) {' +
+                                'cancelGubunVal = gubunRadios[3].value;' +
+                            '}' +
+                            'if (!cancelGubunVal) throw new Error("취소 상태(gubun) 파라미터를 찾을 수 없습니다.");' +
+
+                            'var params = new URLSearchParams();' +
+                            'var inputs = form.querySelectorAll("input, select, textarea");' +
+                            'inputs.forEach(function(el){' +
+                                'if (!el.name) return;' +
+                                'if (el.type === "radio" || el.type === "checkbox") {' +
+                                    'if (el.checked) params.append(el.name, el.value);' +
+                                '} else {' +
+                                    'params.append(el.name, el.value);' +
+                                '}' +
+                            '});' +
+
+                            'params.set("gubun", cancelGubunVal);' +
+                            'params.set("pay_price", "0");' +
+                            'params.set("admin_memo", cancelMemo);' +
+                            'params.set("act", "update");' +
+                            'params.set("code", targetRevCode);' +
+
+                            'return fetch("rev.act.php", {' +
+                                'method: "POST",' +
+                                'headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },' +
+                                'body: params.toString(),' +
+                                'credentials: "include",' +
+                                'cache: "no-store"' +
+                            '});' +
+                        '})' +
+                        '.then(function(res){' +
+                            'if (!res.ok) throw new Error("저장 서버 응답 오류");' +
+                            'return res.text();' +
+                        '})' +
+                        '.then(function(responseText){' +
+                            'var alertMatch = responseText.match(/alert\\(([\'"])(.*?)\\1\\)/);' +
+                            'if (alertMatch && alertMatch[2]) {' +
+                                'var serverMsg = alertMatch[2].trim();' +
+                                'if (serverMsg.indexOf("수정되었습니다") === -1 && serverMsg.indexOf("취소되었습니다") === -1) {' +
+                                    'throw new Error("서버 거절: " + serverMsg);' +
+                                '}' +
+                            '}' +
+
+                            'var cleanRes = (responseText || "").replace(/\\s+/g, "");' +
+                            'if (cleanRes.indexOf("수정에러") !== -1 || cleanRes.indexOf("수정오류") !== -1 || cleanRes.indexOf("실패") !== -1) {' +
+                                'throw new Error("서버에서 취소 처리 실패 응답을 반환했습니다.");' +
+                            '}' +
+
+                            '/* 취소 완료 UI 갱신 (가독성 있는 붉은색 계열) */' +
+                            'isCancelMode = true;' +
+                            '$statusCell.html("<font color=\\"#c9302c\\"><b>취소</b></font>");' +
+                            '$revPriceCell.text("0");' +
+                            '$remainPriceCell.text(rowPrice);' +
+                            '$memoCell.attr("title", cancelMemo).text("미입금취소 ..");' +
+
+                            '$btnConfirm.removeClass("btn-success").addClass("btn-danger")' +
+                                '.attr("style", "font-weight:bold;padding:2px 6px;background-color:#b52b27 !important;border-color:#9e2420 !important;color:#ffffff !important;opacity:0.9;")' +
+                                '.text("✕ 취소됨").prop("disabled", true);' +
+
+                            '$btnMsg.removeClass("btn-warning").addClass("btn-danger")' +
+                                '.attr("style", "font-weight:bold;padding:2px 6px;background-color:#e05a54 !important;border-color:#c9302c !important;color:#ffffff !important;")' +
+                                '.text("✉ 취소문자");' +
+
+                            'copyToClipboard(cancelMsg);' +
+                            'alert("["+name+"님 ("+theme+")] 미입금 취소 완료, 취소 문자가 복사되었습니다.\\n번호: "+phone);' +
+                            'nextJob();' +
+                        '})' +
+                        '.catch(function(err){' +
+                            'alert("취소 실패 : " + err.message);' +
+                            'resetConfirmBtn();' +
+                            'nextJob();' +
+                        '});' +
+                    '});' +
+
+                    'runQueue();' +
+                '};' +
+
+                '/* ================= 롱프레스(2초) vs 일반 클릭 판별 ================= */' +
+                'var pressTimer = null;' +
+                'var holdUiTimer = null;' +
+                'var pressStartTime = 0;' +
+                'var longPressTriggered = false;' +
+
+                '$btnConfirm.on("mousedown", function(e){' +
+                    'if (e.which !== 1 || $btnConfirm.prop("disabled")) return;' +
+                    'pressStartTime = Date.now();' +
+                    'longPressTriggered = false;' +
+                    'clearTimeout(holdUiTimer);' +
+                    'clearTimeout(pressTimer);' +
+
+                    'holdUiTimer = setTimeout(function(){' +
+                        'if ($btnConfirm.prop("disabled")) return;' +
+                        '$btnConfirm.removeClass("btn-success").addClass("btn-danger")' +
+                            '.attr("style", "font-weight:bold;padding:2px 6px;background-color:#d9534f !important;border-color:#c9302c !important;color:#ffffff !important;")' +
+                            '.text("취소 유지..");' +
+                    '}, 350);' +
+
+                    'pressTimer = setTimeout(function(){' +
+                        'longPressTriggered = true;' +
+                        'executeCancel();' +
+                    '}, 2000);' +
+                '});' +
+
+                '$btnConfirm.on("mouseup mouseleave", function(){' +
+                    'clearTimeout(holdUiTimer);' +
+                    'clearTimeout(pressTimer);' +
+                    'if (!longPressTriggered && !$btnConfirm.prop("disabled")) {' +
+                        'resetConfirmBtn();' +
+                    '}' +
+                '});' +
 
                 '$btnConfirm.on("click", function(e){' +
                     'e.preventDefault();' +
                     'e.stopPropagation();' +
 
-                    '/* 1. 확정 클릭 즉시 손님 전화번호 클립보드 복사 */' +
-                    'try {' +
-                        'var phoneArea = document.createElement("textarea");' +
-                        'phoneArea.value = phone;' +
-                        'document.body.appendChild(phoneArea);' +
-                        'phoneArea.select();' +
-                        'document.execCommand("copy");' +
-                        'document.body.removeChild(phoneArea);' +
-                    '} catch(copyErr){}' +
-
-                    '/* 클릭 시점에 해당 행의 링크에서 실시간으로 코드 추출 */' +
-                    'var currentNameLink = $row.find("td").eq(7).find("a").attr("href") || "";' +
-                    'var targetRevCode = "";' +
-                    'var match = currentNameLink.match(/fun_rev_update\\([\'"]([^\'"]+)[\'"]\\)/);' +
-                    'if (match) { targetRevCode = match[1]; }' +
-                    'else {' +
-                        'var codeParts = currentNameLink.split("\'");' +
-                        'if (codeParts.length >= 2) targetRevCode = codeParts[1];' +
+                    'if (longPressTriggered) {' +
+                        'longPressTriggered = false;' +
+                        'return;' +
                     '}' +
+                    '/* 0.45초~2초 미만 꾹 눌렀다 뗀 경우 실수 확정 방지 */' +
+                    'if (pressStartTime && (Date.now() - pressStartTime >= 450)) {' +
+                        'pressStartTime = 0;' +
+                        'return;' +
+                    '}' +
+                    'pressStartTime = 0;' +
 
+                    '/* 1. 확정 클릭 즉시 손님 전화번호 클립보드 복사 */' +
+                    'copyToClipboard(phone);' +
+
+                    'var targetRevCode = getRevCode();' +
                     'if (!targetRevCode) {' +
                         'alert("예약 코드를 찾을 수 없습니다.");' +
                         'return;' +
@@ -305,7 +513,7 @@ function generateBookmarkletScript(workerName, depositMMDD) {
                             'params.set("act", "update");' +
                             'params.set("code", targetRevCode);' +
 
-                            '/* 4단계: rev.act.php로 urlencoded 전송 (서버 DB 완벽 반영) */' +
+                            '/* 4단계: rev.act.php로 urlencoded 전송 */' +
                             'return fetch("rev.act.php", {' +
                                 'method: "POST",' +
                                 'headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },' +
@@ -319,7 +527,6 @@ function generateBookmarkletScript(workerName, depositMMDD) {
                             'return res.text();' +
                         '})' +
                         '.then(function(responseText){' +
-                            '/* 1. 서버 응답에서 alert 메시지 추출 */' +
                             'var alertMatch = responseText.match(/alert\\(([\'"])(.*?)\\1\\)/);' +
                             'if (alertMatch && alertMatch[2]) {' +
                                 'var serverMsg = alertMatch[2].trim();' +
@@ -328,13 +535,11 @@ function generateBookmarkletScript(workerName, depositMMDD) {
                                 '}' +
                             '}' +
 
-                            '/* 2. 응답 텍스트에 수정 에러/실패 문구가 포함된 경우 */' +
                             'var cleanRes = (responseText || "").replace(/\\s+/g, "");' +
                             'if (cleanRes.indexOf("수정에러") !== -1 || cleanRes.indexOf("수정오류") !== -1 || cleanRes.indexOf("실패") !== -1) {' +
                                 'throw new Error("서버에서 수정 실패 응답을 반환했습니다.");' +
                             '}' +
 
-                            '/* 성공 시 UI 갱신 */' +
                             '$statusCell.html("<font color=\\"#009900\\">예약금</font>");' +
                             '$revPriceCell.text(rowPrice);' +
                             '$remainPriceCell.text("0");' +
@@ -344,9 +549,8 @@ function generateBookmarkletScript(workerName, depositMMDD) {
                             'nextJob();' +
                         '})' +
                         '.catch(function(err){' +
-                            '/* 오류 발생 시 원인 alert 출력 및 버튼 원복 */' +
                             'alert("확정 실패 : " + err.message);' +
-                            '$btnConfirm.prop("disabled", false).text("✔ 확정");' +
+                            'resetConfirmBtn();' +
                             'nextJob();' +
                         '});' +
                     '});' +
@@ -354,12 +558,16 @@ function generateBookmarkletScript(workerName, depositMMDD) {
                     'runQueue();' +
                 '});' +
 
-                '/* ================= 문자 버튼 (원문 100% 보존 복구) ================= */' +
-                'var $btnMsg = $(\'<button type="button" class="btn btn-minier btn-warning" style="font-weight:bold;padding:2px 6px;">✉ 문자</button>\');' +
-
+                '/* ================= 문자 버튼 ================= */' +
                 '$btnMsg.on("click", function(e){' +
                     'e.preventDefault();' +
                     'e.stopPropagation();' +
+
+                    'if (isCancelMode) {' +
+                        'copyToClipboard(buildCancelMsg());' +
+                        'alert("["+name+"님 ("+theme+")] 미입금 취소 문자가 복사되었습니다.\\n번호: "+phone);' +
+                        'return;' +
+                    '}' +
 
                     'var p = dateStr.split("-");' +
                     'var m = p[1] ? p[1].replace(/^0+/,"") : "";' +
@@ -375,13 +583,7 @@ function generateBookmarkletScript(workerName, depositMMDD) {
                         'msg = "Thank you for coming!\\r\\n[Brooklyn My Love]\\r\\n\\r\\n프랭크의 골동품가게 예약 확정 안내 문자입니다.\\r\\n***[https://thefrank.co.kr/layout/res/home.php?go=play] <- 접속링크  꼭 일행 모두가 읽고 오셔야 합니다. 꼭 필수 ***********\\r\\n\\r\\n성명 : " + name + " 님\\r\\n일시 : " + m + "월 " + d + "일 " + time + "\\r\\n테마 : Brooklyn My Love\\r\\n\\r\\n1. 늦으실 경우 테마 이용시간이 차감될 수 있습니다. (테마 이용시간보다 10분 늦으실 경우, 플레이가 불가하며, 이로인한 환불은 불가합니다.)\\r\\n* 매장컨셉상, 10분보다 일찍 오실 경우에, 매장 밖에서 대기하셔야 합니다 *\\r\\n\\r\\n2. 매장 내 취식이 불가합니다. (간단한 커피, 음료 포함) 다 드시고 와주시면 감사하겠습니다.\\r\\n \\r\\n3. 인원수가 추가 될 경우, 대기실에 키오스크를 이용하여 추가결제 하시길 바랍니다. \\r\\n\\r\\n- 편의시설 안내 \\r\\n 저희 지점은 주차가 어렵습니다. 주변 공영주차장을 이용해 주시면 감사하겠습니다.\\r\\n 매장내에 식수 및 핸드폰 충전기가 제공되지 않습니다. 충분한 수분섭취후 방문 부탁드립니다. \\r\\n\\r\\n- 환불 규정 안내\\r\\n 예약 취소 시 예약금 환불은 받으신 예약번호로 홈페이지를 통해 요청해주시면 됩니다.\\r\\n(단, 예약 당일, 테마시작 24시간 이내 취소 및 예약시간 변경은 예약금 환불이 불가능합니다.)\\r\\n음주상태에서 플레이가 불가능합니다. 이로인한 환불또한 불가합니다.";' +
                     '}' +
 
-                    'var ta = document.createElement("textarea");' +
-                    'ta.value = msg;' +
-                    'document.body.appendChild(ta);' +
-                    'ta.select();' +
-                    'document.execCommand("copy");' +
-                    'document.body.removeChild(ta);' +
-
+                    'copyToClipboard(msg);' +
                     'alert("✅ ["+name+"님 ("+theme+")] 문자가 복사되었습니다!\\n번호: "+phone);' +
                 '});' +
 
@@ -394,6 +596,7 @@ function generateBookmarkletScript(workerName, depositMMDD) {
         '}' +
     '})();';
 }
+
 
 
 // ================= 이벤트 리스너 & 컨트롤러 연동 =================
